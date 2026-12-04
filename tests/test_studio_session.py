@@ -9,7 +9,6 @@ Timing         : offline
 Depends On     : runtime.studio_session, runtime.byte_sources, frame_builders, pytest
 """
 
-import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -475,7 +474,7 @@ def test_stop_capture_rejects_nmea_file_without_raw_file():
 
 def test_stop_capture_rejects_capture_folder_that_vanished(tmp_path):
     """
-    If the capture folder is deleted while capturing, stopping raises RuntimeError.
+    If the capture folder is no longer where capture started it, stopping raises RuntimeError.
 
     Parameters
     ----------
@@ -488,13 +487,14 @@ def test_stop_capture_rejects_capture_folder_that_vanished(tmp_path):
         If no error is raised or its message lacks the three sentences.
     """
     session = replaying_session(tmp_path)
-    open_files = (session.start_capture(), session.raw_capture, session.nmea_capture)
-    shutil.rmtree(open_files[0])
+    session.start_capture()
+    open_files = (session.raw_capture, session.nmea_capture)
+    session.capture_dir = tmp_path / "moved_away"
     with pytest.raises(RuntimeError) as caught:
         session.stop_capture()
     assert message_follows_standard(caught.value)
+    open_files[0].close()
     open_files[1].close()
-    open_files[2].close()
 
 
 def test_poll_rejects_decoder_that_lost_a_receiver():
