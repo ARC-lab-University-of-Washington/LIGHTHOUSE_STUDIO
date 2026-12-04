@@ -1,0 +1,198 @@
+"""
+Map tile addressing and the on-disk tile cache that lets the map work without an internet connection.
+
+Module Metadata
+---------------
+Layer          : runtime
+Domain / Units : Web Mercator slippy-map tile indices (zoom, column, row); file paths; bytes
+Timing         : on request, once per map tile shown
+Depends On     : standard library only
+"""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+# [UNIT: ND] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 7, tile servers by layer name, {z} {x} {y} placeholders]
+TILE_URL_BY_LAYER: Final[dict[str, str]] = {
+    "satellite": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    "streets": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+}
+
+# [UNIT: ND] [REF: OpenStreetMap Wiki, Slippy map tilenames, 2024, deepest zoom the tile servers hold]
+MAX_NATIVE_ZOOM_ND: Final[int] = 19
+
+# [UNIT: bytes] [REF: ISO/IEC 15948:2004 (PNG), Sec. 5.2, file signature]
+PNG_SIGNATURE_BYTES: Final[bytes] = b"\x89PNG"
+
+# [UNIT: bytes] [REF: Lab notebook GN-2026-11-14, largest satellite tile seen is under 100 kB; 4 MB is the ceiling]
+MAX_TILE_BYTES: Final[int] = 4194304
+
+# [UNIT: ND] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 7, tile cache folder under the user home]
+TILE_CACHE_DIR: Final[str] = "LIGHTHOUSE Studio/MapCache"
+
+
+@dataclass(frozen=True)
+class TileRequest:
+    """
+    Where one map tile lives on disk and on the network.
+
+    Parameters
+    ----------
+    cache_path : Path
+        File of the tile in the cache. [Unit: ND] [Domain: file path] [Range: N/A]
+    remote_url : str
+        Address of the tile on its server. [Unit: ND] [Domain: URL] [Range: N/A]
+    """
+
+    cache_path: Path
+    remote_url: str
+
+
+def tile_request_of(layer_name: str, tile_path: str, cache_root: Path) -> TileRequest:
+    """
+    TileRequest for a layer and a '/zoom/column/row' path, as the map page asks for it.
+
+    Parameters
+    ----------
+    layer_name : str
+        'satellite' or 'streets'. [Unit: ND] [Domain: text] [Range: N/A]
+    tile_path : str
+        '/z/x/y' with integer parts. [Unit: ND] [Domain: slippy-map tile index] [Range: N/A]
+    cache_root : Path
+        Folder of the tile cache. [Unit: ND] [Domain: folder path] [Range: N/A]
+
+    Returns
+    -------
+    TileRequest
+        Cache file and server address. [Unit: ND] [Domain: TileRequest] The cache file lies under cache_root.
+
+    Raises
+    ------
+    ValueError
+        If the layer is unknown, the path is not three integers, or an index lies outside its zoom level.
+
+    Notes
+    -----
+    Pre-conditions: none.
+    Post-conditions: no file is touched.
+    Complexity: O(1).
+    References: OpenStreetMap Wiki, Slippy map tilenames, 2024.
+    """
+    if layer_name not in TILE_URL_BY_LAYER:
+        raise ValueError(
+            f"[tile_store.tile_request_of]: Layer {layer_name!r} is not one of {sorted(TILE_URL_BY_LAYER)}. "
+            "This occurred because the map page asked for a layer the app does not know. "
+            "To resolve this, use a layer name from TILE_URL_BY_LAYER in the map page."
+        )
+    parts = tile_path.strip("/").split("/")
+    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+        raise ValueError(
+            f"[tile_store.tile_request_of]: Tile path {tile_path!r} is not '/zoom/column/row'. "
+            "This occurred because the map page built a tile address in another form. "
+            "To resolve this, request tiles as '/{z}/{x}/{y}'."
+        )
+    # [SPEC-REF]: OpenStreetMap Wiki, Slippy map tilenames, 2024, tile indices run from 0 to 2^zoom - 1.
+    # [DOMAIN]: Web Mercator tile pyramid; integer zoom, column and row.
+    zoom, column, row = (int(part) for part in parts)
+    tiles_per_side = 2 ** min(zoom, MAX_NATIVE_ZOOM_ND)
+    if zoom > MAX_NATIVE_ZOOM_ND or max(column, row) >= tiles_per_side:
+        raise ValueError(
+            f"[tile_store.tile_request_of]: Tile {zoom}/{column}/{row} lies outside zoom limit "
+            f"MAX_NATIVE_ZOOM_ND={MAX_NATIVE_ZOOM_ND} or its {tiles_per_side} tiles per side. "
+            "This occurred because the map zoomed past the imagery. "
+            "To resolve this, cap the map layer at MAX_NATIVE_ZOOM_ND."
+        )
+    return TileRequest(
+        cache_path=cache_root / layer_name / str(zoom) / str(column) / f"{row}.tile",
+        remote_url=TILE_URL_BY_LAYER[layer_name].format(z=zoom, x=column, y=row),
+    )
+
+
+def store_tile(cache_path: Path, tile_bytes: bytes) -> str:
+    """
+    Save one downloaded tile into the cache and name its image type.
+
+    Parameters
+    ----------
+    cache_path : Path
+        Cache file from tile_request_of. [Unit: ND] [Domain: file path] [Range: N/A]
+    tile_bytes : bytes
+        Image bytes as downloaded. [Unit: bytes] [Domain: PNG or JPEG image] [Range: N/A]
+
+    Returns
+    -------
+    str
+        'image/png' or 'image/jpeg'. [Unit: ND] [Domain: MIME type]
+
+    Raises
+    ------
+    ValueError
+        If tile_bytes is empty or longer than MAX_TILE_BYTES.
+
+    Notes
+    -----
+    Pre-conditions: the folder of the cache is writable.
+    Post-conditions: the file is complete or absent, never half written.
+    Complexity: O(n) in tile size.
+    References: ISO/IEC 15948:2004 (PNG), Sec. 5.2.
+    """
+    if not tile_bytes:
+        raise ValueError(
+            f"[tile_store.store_tile]: No bytes were given for {cache_path.name}. "
+            "This occurred because the download failed or the computer is offline. "
+            "To resolve this, store a tile only after a download that returned data."
+        )
+    if len(tile_bytes) > MAX_TILE_BYTES:
+        raise ValueError(
+            f"[tile_store.store_tile]: Tile size {len(tile_bytes)} exceeds MAX_TILE_BYTES={MAX_TILE_BYTES}. "
+            "This occurred because the server returned something other than a map tile. "
+            "To resolve this, check the tile address in TILE_URL_BY_LAYER."
+        )
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = cache_path.with_suffix(".part")
+    partial_path.write_bytes(tile_bytes)
+    os.replace(partial_path, cache_path)
+    return tile_mime_type(tile_bytes)
+
+
+def tile_mime_type(tile_bytes: bytes) -> str:
+    """
+    Image type of a tile from its first bytes.
+
+    Parameters
+    ----------
+    tile_bytes : bytes
+        Image bytes. [Unit: bytes] [Domain: PNG or JPEG image] [Range: N/A]
+
+    Returns
+    -------
+    str
+        'image/png' or 'image/jpeg'. [Unit: ND] [Domain: MIME type]
+
+    Raises
+    ------
+    ValueError
+        If tile_bytes is empty or longer than MAX_TILE_BYTES.
+
+    Notes
+    -----
+    Pre-conditions: none.
+    Post-conditions: none.
+    Complexity: O(1).
+    References: ISO/IEC 15948:2004 (PNG), Sec. 5.2.
+    """
+    if not tile_bytes:
+        raise ValueError(
+            "[tile_store.tile_mime_type]: No bytes were given. "
+            "This occurred because an empty cache file was read. "
+            "To resolve this, delete the empty file from the map cache."
+        )
+    if len(tile_bytes) > MAX_TILE_BYTES:
+        raise ValueError(
+            f"[tile_store.tile_mime_type]: Tile size {len(tile_bytes)} exceeds MAX_TILE_BYTES={MAX_TILE_BYTES}. "
+            "This occurred because a file in the map cache is not a map tile. "
+            "To resolve this, delete that file from the map cache."
+        )
+    return "image/png" if tile_bytes.startswith(PNG_SIGNATURE_BYTES) else "image/jpeg"

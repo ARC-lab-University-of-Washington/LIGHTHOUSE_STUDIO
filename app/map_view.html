@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LIGHTHOUSE map</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<script src="leaflet/leaflet.js"></script>
+<style>
+  html, body, #map { margin: 0; height: 100%; background: #e9e9ee; }
+  body { font: 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .leaflet-control-attribution { font-size: 10px; background: rgba(255,255,255,0.7) !important; }
+  .leaflet-bar a { width: 32px !important; height: 32px !important; line-height: 32px !important; }
+  .leaflet-bar { border: none !important; border-radius: 10px !important; overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 4px 16px rgba(0,0,0,0.10) !important; }
+  .site-label { background: rgba(255,255,255,0.92); border: none; border-radius: 8px; padding: 3px 8px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.18); font-weight: 600; color: #1d1d1f; }
+  .site-label::before { display: none; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+// Tiles come through the app (lhtile://), which keeps every tile it has shown on disk for offline use.
+// GGA quality -> track color. Colors follow the macOS system palette.
+const QUALITY_COLOR = {4: "#34C759", 5: "#E3813C", 2: "#0A84FF", 1: "#8E8E93", 6: "#AF52DE"};
+const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([21.3, -157.85], 10);
+L.control.zoom({ position: "bottomleft" }).addTo(map);
+
+const layers = {
+  satellite: L.tileLayer(
+    "lhtile://satellite/{z}/{x}/{y}",
+    { maxZoom: 21, maxNativeZoom: 19, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
+  streets: L.tileLayer("lhtile://streets/{z}/{x}/{y}",
+    { maxZoom: 21, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors" }),
+};
+layers.satellite.addTo(map);
+
+let segments = [];
+let lastPoint = null;
+let accuracyCircle = null;
+let fixMarker = null;
+let follow = true;
+const siteLayer = L.layerGroup().addTo(map);
+
+map.on("dragstart", () => { follow = false; });
+
+function setLayer(name) {
+  Object.values(layers).forEach((layer) => map.removeLayer(layer));
+  layers[name].addTo(map);
+}
+
+function setFollow(on) { follow = on; if (on && lastPoint) map.panTo([lastPoint[0], lastPoint[1]]); }
+
+function clearTrack() {
+  segments.forEach((seg) => map.removeLayer(seg));
+  segments = [];
+  lastPoint = null;
+}
+
+function addPoints(points) {
+  points.forEach((pt) => {
+    const color = QUALITY_COLOR[pt[2]] || "#8E8E93";
+    const tail = segments[segments.length - 1];
+    if (tail && tail.options.color === color) {
+      tail.addLatLng([pt[0], pt[1]]);
+    } else {
+      const start = lastPoint ? [[lastPoint[0], lastPoint[1]], [pt[0], pt[1]]] : [[pt[0], pt[1]]];
+      segments.push(L.polyline(start, { color: color, weight: 4, opacity: 0.95, lineJoin: "round" }).addTo(map));
+    }
+    lastPoint = pt;
+  });
+}
+
+function setFix(lat, lon, sigmaM, quality, firstFix) {
+  const color = QUALITY_COLOR[quality] || "#8E8E93";
+  if (!accuracyCircle) {
+    accuracyCircle = L.circle([lat, lon], { radius: sigmaM, color: color, weight: 1, fillOpacity: 0.15 }).addTo(map);
+    fixMarker = L.circleMarker([lat, lon], { radius: 7, color: "#ffffff", weight: 3, fillColor: color,
+      fillOpacity: 1 }).addTo(map);
+  }
+  accuracyCircle.setLatLng([lat, lon]).setRadius(sigmaM).setStyle({ color: color });
+  fixMarker.setLatLng([lat, lon]).setStyle({ fillColor: color });
+  if (firstFix) { map.setView([lat, lon], 18); } else if (follow) { map.panTo([lat, lon], { animate: false }); }
+}
+
+function clearFix() {
+  if (accuracyCircle) { map.removeLayer(accuracyCircle); map.removeLayer(fixMarker); }
+  accuracyCircle = null;
+  fixMarker = null;
+}
+
+function setSites(sites) {
+  siteLayer.clearLayers();
+  sites.forEach((site) => {
+    L.circleMarker([site.lat, site.lon], { radius: 6, color: "#ffffff", weight: 2, fillColor: "#E3813C",
+      fillOpacity: 1 }).bindTooltip(site.name, { permanent: true, direction: "right", className: "site-label",
+      offset: [8, 0] }).addTo(siteLayer);
+  });
+}
+
+function flyTo(lat, lon, zoom) { follow = false; map.flyTo([lat, lon], zoom, { duration: 1.2 }); }
+</script>
+</body>
+</html>

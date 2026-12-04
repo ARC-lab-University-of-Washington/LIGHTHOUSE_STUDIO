@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1375 290" width="1375" height="290">
+  <title>LIGHTHOUSE Studio</title>
+  <!-- L, H, T, H, E: block letters, cap height 160, stroke 26. -->
+  <g fill="#E3813C">
+    <rect x="20" y="40" width="26" height="160"/>
+    <rect x="20" y="174" width="92" height="26"/>
+    <rect x="420" y="40" width="26" height="160"/>
+    <rect x="494" y="40" width="26" height="160"/>
+    <rect x="420" y="107" width="100" height="26"/>
+    <rect x="542" y="40" width="114" height="26"/>
+    <rect x="586" y="40" width="26" height="160"/>
+    <rect x="678" y="40" width="26" height="160"/>
+    <rect x="752" y="40" width="26" height="160"/>
+    <rect x="678" y="107" width="100" height="26"/>
+    <rect x="1263" y="40" width="26" height="160"/>
+    <rect x="1263" y="40" width="92" height="26"/>
+    <rect x="1263" y="107" width="80" height="26"/>
+    <rect x="1263" y="174" width="92" height="26"/>
+  </g>
+  <!-- G, O, U, S: round letters drawn as strokes. -->
+  <g fill="none" stroke="#E3813C" stroke-width="26">
+    <path d="M359.4,72.6 A67,67 0 1 0 379,120 H330"/>
+    <circle cx="886" cy="120" r="67"/>
+    <path d="M1007,40 V140 A47,47 0 0 0 1101,140 V40"/>
+    <path d="M1217.5,69.75 A33.5,33.5 0 1 0 1188.5,120 A33.5,33.5 0 1 1 1159.5,170.25"/>
+  </g>
+  <!-- The I is a lighthouse: tower, gallery, lantern, roof, and its light to both sides. -->
+  <polygon points="156,88 184,88 194,200 146,200" fill="#E3813C"/>
+  <polygon points="153.9,112 186.1,112 188.1,134 151.9,134" fill="#E6EDF3"/>
+  <polygon points="149.9,156 190.1,156 192,178 148,178" fill="#E6EDF3"/>
+  <rect x="148" y="80" width="44" height="8" fill="#E6EDF3"/>
+  <rect x="158" y="58" width="24" height="22" fill="#E6EDF3"/>
+  <rect x="163" y="62" width="14" height="14" fill="#E69F00"/>
+  <polygon points="152,58 188,58 170,38" fill="#E3813C"/>
+  <polygon points="154,69 118,56 118,82" fill="#E69F00"/>
+  <polygon points="186,69 222,56 222,82" fill="#E69F00"/>
+  <text x="1357" y="268" text-anchor="end" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="46" font-weight="600" letter-spacing="20" fill="#E6EDF3">STUDIO</text>
+</svg>
