@@ -74,6 +74,9 @@ The test-site bookmarks on Oahu are approximate points taken from public maps.
 
 ## Getting the app
 
+You need an evaluation agreement with the University of Washington before you download or use the app. See
+[Licence](#licence).
+
 The app needs Python 3.11 or later. From a terminal:
 
 ```bash
@@ -152,7 +155,13 @@ not yet had the file-by-file human review that LAB-CODE-001 requires before a me
 
 ## Licence
 
-Non-commercial research use only. The terms are in [`LICENSE`](LICENSE). For commercial use, contact UW
-CoMotion at license@uw.edu and ask about the FusionFlight and LIGHTHOUSE projects. Third-party map imagery
+All rights to LIGHTHOUSE Studio are held by its developers and the University of Washington.
+
+**This repository is public for viewing only.** Downloading, installing, copying or using the software, or
+the apps on the Releases page, is permitted only to holders of an evaluation agreement with the University of
+Washington. To request one, or for any other licensing question including commercial use, contact the UW
+CoMotion office at license@uw.edu or 206-543-3970 and ask about the FusionFlight and LIGHTHOUSE projects.
+
+Holders of an evaluation agreement use the software under the terms in [`LICENSE`](LICENSE). Third-party map imagery
 keeps the terms of its sources (Esri World Imagery, OpenStreetMap), and Leaflet keeps its own licence
 (`app/leaflet/LICENSE`).

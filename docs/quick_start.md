@@ -13,6 +13,9 @@
 
 ### 1 &nbsp; Install
 
+You need an evaluation agreement with the University of Washington to use LIGHTHOUSE Studio (see the
+[README](../README.md#licence)).
+
 Download **LIGHTHOUSE Studio** from the project's Releases page, unzip it and drag it to Applications.
 
 The first time, **Control-click** the app and choose **Open**.

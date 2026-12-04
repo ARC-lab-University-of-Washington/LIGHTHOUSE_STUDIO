@@ -54,6 +54,9 @@ In a hurry? The [Quick Start](quick_start.md) gets you to your first track in fi
 
 ## Install LIGHTHOUSE Studio
 
+You need an evaluation agreement with the University of Washington to download or use LIGHTHOUSE Studio.
+To request one, contact UW CoMotion (see the [README](../README.md#licence)).
+
 1. Download `LIGHTHOUSE-Studio-…-macOS-arm64.zip` from the project's Releases page.
 2. Double-click the zip to unpack it, then drag **LIGHTHOUSE Studio** into your Applications folder.
 3. The first time only: Control-click (or right-click) the app, choose **Open**, then click **Open** again.
