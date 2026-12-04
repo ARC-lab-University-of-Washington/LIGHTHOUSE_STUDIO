@@ -8,3 +8,4 @@ Stream handling, fusion and the session the app drives.
 - `studio_session.py`: connect, poll, capture, map projection and export.
 - `session_library.py`: lists, describes and copies recorded sessions from the SD card or a folder.
 - `tile_store.py`: map tile addresses and the on-disk tile cache for offline maps.
+- `display_text.py`: every label, row and map command the window shows for a snapshot.

@@ -140,7 +140,7 @@ AE 54 48 52 06 00 08 13 00 5B 53 44 5D 20 4D 6F
 ```
 
 A larger simulated stream, and the Python that builds frames, are in the app repository
-(`tests/test_lhs_stream.py`, function `build_lhs_frame`).
+(`tests/frame_builders.py`, function `lhs_frame_bytes`).
 
 ## 9. Acceptance
 1. Connect the board, power the sensors, open LIGHTHOUSE Studio and press Connect.

@@ -21,7 +21,7 @@ from models.lhs_messages import IMU_COUNT_ND
 from models.nmea_messages import RECEIVER_COUNT_ND
 from runtime.byte_sources import ReplayByteSource, SerialByteSource
 from runtime.receiver_fusion import FusedFix, fuse_receiver_fixes
-from runtime.stream_decoder import ReceiverState, StreamDecoder
+from runtime.stream_decoder import MAX_LINK_CHUNK_BYTES, ReceiverState, StreamDecoder
 
 # [UNIT: points] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 7, track points kept for the map, one hour at 2 Hz]
 MAX_TRACK_POINTS_ND: Final[int] = 7200
@@ -44,7 +44,7 @@ FIX_QUALITY_TEXT: Final[dict[int, str]] = {
 }
 
 # [UNIT: ND] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 7, track table cell formats, 1e-9 deg is 0.1 mm]
-TRACK_CELL_FORMATS: Final[tuple[str, ...]] = ("{:.9f}", "{:.9f}", "{:.3f}", "{:.3f}", "{:d}", "{:d}", "{:d}")
+TRACK_CELL_FORMATS: Final[tuple[str, ...]] = ("{:.9f}", "{:.9f}", "{:.3f}", "{:.3f}", "{:d}", "{:d}")
 
 # [UNIT: s] [REF: ISO 80000-3:2019, Sec. 3-7, seconds per minute]
 SEC_PER_MINUTE_SEC: Final[float] = 60.0
@@ -69,7 +69,7 @@ GPX_POINT_TEXT: Final[str] = '<trkpt lat="{lat:.9f}" lon="{lon:.9f}"><ele>{ele:.
 GPX_FOOTER_TEXT: Final[str] = "</trkseg></trk>\n</gpx>\n"
 
 # [UNIT: ND] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 8, CSV columns with units]
-CSV_HEADER_TEXT: Final[str] = "lat_deg,lon_deg,height_msl_m,sigma_m,gga_quality,sat_count,receivers_used\n"
+CSV_HEADER_TEXT: Final[str] = "lat_deg,lon_deg,height_msl_m,sigma_m,gga_quality,sat_count\n"
 
 
 @dataclass(frozen=True)
@@ -170,7 +170,7 @@ class StudioSession:
         self.byte_source: SerialByteSource | ReplayByteSource | None = None
         self.decoder = StreamDecoder()
         self.fused_fix: FusedFix | None = None
-        self.track_llh: list[tuple[float, float, float, float, int, int, int]] = []
+        self.track_llh: list[tuple[float, float, float, float, int, int]] = []
         self.nmea_history: list[str] = []
         self.capture_dir: Path | None = None
         self.raw_capture: BinaryIO | None = None
@@ -336,7 +336,7 @@ class StudioSession:
         self.capture_dir = self.capture_root / datetime.now().strftime(SESSION_STAMP_FORMAT)
         self.capture_dir.mkdir(parents=True, exist_ok=True)
         self.raw_capture = (self.capture_dir / "raw_stream.bin").open("wb")
-        self.nmea_capture = (self.capture_dir / "fused.nmea").open("w", encoding="ascii")
+        self.nmea_capture = (self.capture_dir / "fused.nmea").open("w", encoding="ascii", newline="")
         self.track_llh.clear()
         self.capture_start_sec = time.monotonic()
         return self.capture_dir
@@ -353,7 +353,7 @@ class StudioSession:
         Notes
         -----
         Pre-conditions: none; a call with no capture running does nothing.
-        Post-conditions: raw_capture and nmea_capture are None.
+        Post-conditions: raw_capture and nmea_capture are None; track files are written when a position was recorded.
         Complexity: O(n) in track points.
         References: LAB-SPEC-001-lighthouse-stream, Sec. 8.
         """
@@ -375,7 +375,8 @@ class StudioSession:
         self.nmea_capture.close()
         self.raw_capture = None
         self.nmea_capture = None
-        self.write_track_files(self.capture_dir)
+        if self.track_llh:
+            self.write_track_files(self.capture_dir)
 
     def poll(self) -> SessionSnapshot:
         """
@@ -418,12 +419,14 @@ class StudioSession:
         elapsed_sec = time.monotonic() - self.capture_start_sec if self.raw_capture is not None else 0.0
         elapsed_minutes = int(elapsed_sec // SEC_PER_MINUTE_SEC)
         elapsed_seconds = int(elapsed_sec % SEC_PER_MINUTE_SEC)
+        fix = self.fused_fix
+        fix_word = "-" if fix is None else FIX_QUALITY_TEXT.get(fix.quality_nd, "Other")
         return SessionSnapshot(
             source_label=self.byte_source.label_text if self.byte_source is not None else "",
             capturing=self.raw_capture is not None,
             capture_elapsed_text=f"{elapsed_minutes:02d}:{elapsed_seconds:02d}",
             fused_fix=self.fused_fix,
-            fix_quality_text=FIX_QUALITY_TEXT.get(self.fused_fix.quality_nd, "Other") if self.fused_fix else "-",
+            fix_quality_text=fix_word,
             receiver_rows=rows,
             reporting_count_nd=sum(row.reporting for row in rows),
             device_rows=_device_rows(self.decoder),
@@ -443,7 +446,7 @@ class StudioSession:
         Raises
         ------
         RuntimeError
-            If the raw capture is open without the NMEA capture, or the NMEA history grew past its limit.
+            If the chunk is longer than MAX_LINK_CHUNK_BYTES, or only one of the two capture files is open.
 
         Notes
         -----
@@ -452,6 +455,12 @@ class StudioSession:
         Complexity: O(1) amortized.
         References: LAB-SPEC-001-lighthouse-stream, Sec. 5 and 7.
         """
+        if len(chunk) > MAX_LINK_CHUNK_BYTES:
+            raise RuntimeError(
+                f"[studio_session.StudioSession.fold_latest_fix]: Chunk length {len(chunk)} exceeds "
+                f"MAX_LINK_CHUNK_BYTES={MAX_LINK_CHUNK_BYTES}. This occurred because the chunk was not the one "
+                "just read from the source. To resolve this, pass the chunk returned by read_available."
+            )
         if (self.raw_capture is None) != (self.nmea_capture is None):
             raise RuntimeError(
                 "[studio_session.StudioSession.fold_latest_fix]: Only one capture file is open. "
@@ -469,16 +478,10 @@ class StudioSession:
         self.nmea_history.append(latest_fix.gga_sentence)
         del self.nmea_history[:-MAX_NMEA_HISTORY_ND]
         self.track_llh.append((latest_fix.lat_deg, latest_fix.lon_deg, latest_fix.height_msl_m, latest_fix.sigma_m,
-                               latest_fix.quality_nd, latest_fix.sat_count_nd, latest_fix.receivers_used_nd))
+                               latest_fix.quality_nd, latest_fix.sat_count_nd))
         del self.track_llh[:-MAX_TRACK_POINTS_ND]
         if self.nmea_capture is not None:
             self.nmea_capture.write(latest_fix.gga_sentence + "\r\n")
-        if len(self.nmea_history) > MAX_NMEA_HISTORY_ND:
-            raise RuntimeError(
-                f"[studio_session.StudioSession.fold_latest_fix]: NMEA history holds {len(self.nmea_history)} lines. "
-                "This occurred because trimming was skipped. "
-                "To resolve this, keep the trim after every append."
-            )
 
     def track_polyline_px(self, width_px: float, height_px: float) -> list[tuple[float, float]]:
         """
@@ -593,18 +596,18 @@ class StudioSession:
 
     def track_table_text(self) -> list[tuple[str, ...]]:
         """
-        Track points as display text, one tuple of seven cells per point, oldest first.
+        Track points as display text, one tuple of six cells per point, oldest first.
 
         Returns
         -------
         list[tuple[str, ...]]
-            Cells: lat, lon (9 decimals), height, sigma (3 decimals), quality, satellites, receivers.
+            Cells: lat, lon (9 decimals), height, sigma (3 decimals), quality, satellites.
             [Unit: deg, deg, m, m, ND, ND, ND] [Domain: text] One entry per track point.
 
         Raises
         ------
         RuntimeError
-            If a track point does not hold seven fields, or the track exceeds MAX_TRACK_POINTS_ND.
+            If a track point does not hold six fields, or the track exceeds MAX_TRACK_POINTS_ND.
 
         Notes
         -----
@@ -621,7 +624,7 @@ class StudioSession:
             )
         if any(len(point) != len(TRACK_CELL_FORMATS) for point in self.track_llh):
             raise RuntimeError(
-                "[studio_session.StudioSession.track_table_text]: A track point does not hold seven fields. "
+                "[studio_session.StudioSession.track_table_text]: A track point does not hold six fields. "
                 "This occurred because the track tuple layout changed. "
                 "To resolve this, keep TRACK_CELL_FORMATS in step with the track tuple."
             )
@@ -669,10 +672,11 @@ class StudioSession:
         csv_path = target_dir / "track.csv"
         nmea_path = target_dir / "track.nmea"
         gpx_points = "".join(GPX_POINT_TEXT.format(lat=pt[0], lon=pt[1], ele=pt[2]) for pt in self.track_llh)
-        gpx_path.write_text(GPX_HEADER_TEXT.format(name=target_dir.name) + gpx_points + GPX_FOOTER_TEXT, "utf-8")
+        gpx_text = GPX_HEADER_TEXT.format(name=target_dir.name) + gpx_points + GPX_FOOTER_TEXT
+        gpx_path.write_text(gpx_text, "utf-8", newline="")
         csv_rows = "".join(",".join(str(field_val) for field_val in pt) + "\n" for pt in self.track_llh)
-        csv_path.write_text(CSV_HEADER_TEXT + csv_rows, "ascii")
-        nmea_path.write_text("".join(line + "\r\n" for line in self.nmea_history), "ascii")
+        csv_path.write_text(CSV_HEADER_TEXT + csv_rows, "ascii", newline="")
+        nmea_path.write_text("".join(line + "\r\n" for line in self.nmea_history), "ascii", newline="")
         return [gpx_path, csv_path, nmea_path]
 
     def export_raw(self, target_dir: Path) -> Path:

@@ -1,0 +1,13 @@
+repos:
+  - repo: local
+    hooks:
+      - id: lab-code-001
+        name: LAB-CODE-001 verifier
+        entry: python -I tests/verify_lab_standard.py .
+        language: system
+        pass_filenames: false
+      - id: unit-tests
+        name: unit tests
+        entry: python -m pytest -q tests
+        language: system
+        pass_filenames: false

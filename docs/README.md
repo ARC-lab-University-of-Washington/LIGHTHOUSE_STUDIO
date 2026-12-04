@@ -1,5 +1,6 @@
 # docs
 
+- `user_guide.md`: the LIGHTHOUSE Studio User Guide, for people using the app.
 - `architecture.md`: layers, data flow and which module implements which equation.
 - `specs/LAB-SPEC-001-lighthouse-stream.md`: USB stream, decoding, fusion, display and capture rules.
 - `specs/LAB-SPEC-002-lighthouse-usb-output.md`: what the board firmware must send over USB (for the firmware developer).

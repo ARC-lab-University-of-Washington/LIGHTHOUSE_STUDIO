@@ -23,7 +23,7 @@
 <script>
 // Tiles come through the app (lhtile://), which keeps every tile it has shown on disk for offline use.
 // GGA quality -> track color. Colors follow the macOS system palette.
-const QUALITY_COLOR = {4: "#34C759", 5: "#E3813C", 2: "#0A84FF", 1: "#8E8E93", 6: "#AF52DE"};
+const QUALITY_COLOR = {4: "#34C759", 5: "#E3813C", 2: "#0A84FF", 1: "#8E8E93"};
 const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([21.3, -157.85], 10);
 L.control.zoom({ position: "bottomleft" }).addTo(map);
 

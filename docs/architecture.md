@@ -12,6 +12,8 @@ runtime/receiver_fusion.py     inverse-variance mean -> FusedFix + GGA sentence
         |
 runtime/studio_session.py      poll, capture, map projection, export -> SessionSnapshot
         |
+runtime/display_text.py        SessionSnapshot -> every label, row and map command
+        |
 app/lighthouse_studio.py       window; shows SessionSnapshot, owns no equations
 ```
 

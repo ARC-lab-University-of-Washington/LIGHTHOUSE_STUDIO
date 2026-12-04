@@ -30,8 +30,9 @@ from PySide6.QtWidgets import (
 
 from runtime.byte_sources import BOARD_BAUD_BPS, list_serial_ports
 from runtime.session_library import SessionEntry, copy_sessions, list_sessions, session_table_text
+from runtime.display_text import QUALITY_COLOR_HEX, DisplayText, display_text_of, map_script_of
 from runtime.studio_session import SessionSnapshot, StudioSession
-from runtime.tile_store import TILE_CACHE_DIR, store_tile, tile_mime_type, tile_request_of
+from runtime.tile_store import TILE_CACHE_DIR, TileRequest, local_answer_of, store_tile, tile_request_of
 
 # [UNIT: ms] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 3, poll period]
 POLL_PERIOD_MSEC: Final[int] = 200
@@ -42,21 +43,11 @@ DISPLAY_PERIOD_MSEC: Final[int] = 1000
 # [UNIT: ND] [REF: app/map_view.html, URL scheme the map page requests its tiles through]
 TILE_SCHEME: Final[bytes] = b"lhtile"
 
-# [UNIT: ND] [REF: app/map_view.html, files of the map page served under lhtile://app/, with their MIME types]
-MAP_PAGE_FILES: Final[dict[str, bytes]] = {
-    "/map_view.html": b"text/html", "/leaflet/leaflet.js": b"text/javascript", "/leaflet/leaflet.css": b"text/css",
-}
-
 # [UNIT: ND] [REF: OpenStreetMap Tile Usage Policy, 2024, clients identify themselves]
 TILE_USER_AGENT: Final[bytes] = b"LIGHTHOUSE-Studio/0.1"
 
 # [UNIT: ND] [REF: Project AETHER brand sheet, AETHER orange, used as the app tint color]
 TINT_HEX: Final[str] = "#E3813C"
-
-# [UNIT: ND] [REF: Apple Human Interface Guidelines, Color, macOS system green, orange, blue, gray]
-QUALITY_COLOR_HEX: Final[dict[str, str]] = {
-    "RTK fixed": "#34C759", "RTK float": "#E3813C", "DGNSS": "#0A84FF", "GNSS": "#8E8E93",
-}
 
 # [UNIT: ND] [REF: app/map_view.html, Leaflet 1.9.4 page with Esri World Imagery and OpenStreetMap tiles]
 MAP_PAGE_PATH: Final[Path] = Path(__file__).resolve().parent / "map_view.html"
@@ -267,19 +258,34 @@ class CachedTileSource(QWebEngineUrlSchemeHandler):
         OSError
             If a cached tile cannot be read from disk.
         """
-        page_mime = MAP_PAGE_FILES.get(job.requestUrl().path()) if job.requestUrl().host() == "app" else None
-        if page_mime is not None:
-            self.reply_bytes(job, (MAP_PAGE_PATH.parent / job.requestUrl().path().lstrip("/")).read_bytes(), page_mime)
-            return
+        request_url = job.requestUrl()
         try:
-            request = tile_request_of(job.requestUrl().host(), job.requestUrl().path(), self.cache_root)
+            answer = local_answer_of(request_url.host(), request_url.path(), self.cache_root, MAP_PAGE_PATH.parent)
+            request = tile_request_of(request_url.host(), request_url.path(), self.cache_root) if not answer else None
         except ValueError:
             job.fail(QWebEngineUrlRequestJob.Error.UrlInvalid)
             return
-        if request.cache_path.is_file():
-            cached_bytes = request.cache_path.read_bytes()
-            self.reply_bytes(job, cached_bytes, tile_mime_type(cached_bytes).encode("ascii"))
+        if answer is not None:
+            self.reply_bytes(job, answer[0], answer[1].encode("ascii"))
             return
+        self.start_download(job, request)
+
+    def start_download(self, job: QWebEngineUrlRequestJob, request: TileRequest) -> None:
+        """
+        Fetch a tile that is not in the cache yet; on_downloaded saves it and answers the request.
+
+        Parameters
+        ----------
+        job : QWebEngineUrlRequestJob
+            Request from the map page. [Unit: ND] [Domain: Qt object] [Range: N/A]
+        request : TileRequest
+            Cache file and server address of the tile. [Unit: ND] [Domain: TileRequest] [Range: N/A]
+
+        Raises
+        ------
+        RuntimeError
+            If the request was deleted by Qt before the download started.
+        """
         download = QNetworkRequest(QUrl(request.remote_url))
         download.setRawHeader(b"User-Agent", TILE_USER_AGENT)
         reply = self.network.get(download)
@@ -1030,121 +1036,103 @@ class StudioShell:
         snapshot = self.latest_snapshot
         if snapshot is None:
             return
-        self.show_toolbar(snapshot)
+        text = display_text_of(snapshot)
+        self.show_toolbar(text)
         if self.pages.currentIndex() == 0:
-            self.show_map(snapshot)
+            self.show_map(snapshot, text)
         if self.pages.currentIndex() == 1:
-            self.show_lists(snapshot)
+            self.show_lists(text)
 
-    def show_toolbar(self, snapshot: SessionSnapshot) -> None:
+    def show_toolbar(self, text: DisplayText) -> None:
         """
-        Toolbar buttons, status pills and the sidebar device line for one snapshot.
+        Toolbar buttons, status pills and the sidebar device line.
 
         Parameters
         ----------
-        snapshot : SessionSnapshot
-            Display state from the session. [Unit: ND] [Domain: SessionSnapshot] [Range: N/A]
+        text : DisplayText
+            Display text from the runtime. [Unit: ND] [Domain: DisplayText] [Range: N/A]
 
         Raises
         ------
         RuntimeError
-            If a widget was deleted by Qt before the snapshot arrived.
+            If a widget was deleted by Qt before the text arrived.
         """
-        connected = bool(snapshot.source_label)
-        self.connect_button.setText("Disconnect" if connected else "Connect")
-        self.connect_button.setObjectName("plain" if connected else "prominent")
+        self.connect_button.setText(text.connect_label)
+        self.connect_button.setObjectName(text.connect_style)
         self.connect_button.style().polish(self.connect_button)
-        self.record_button.setEnabled(connected)
-        self.record_button.setText(f"Stop  {snapshot.capture_elapsed_text}" if snapshot.capturing else "Record")
-        dot_hex = QUALITY_COLOR_HEX.get(snapshot.fix_quality_text, "#8E8E93")
-        pill_texts = (f'<span style="color:{dot_hex}">&#9679;</span> '
-                      f'{snapshot.fix_quality_text if connected else "No fix"}',
-                      f"{snapshot.reporting_count_nd} of 5 receivers",
-                      "Recording" if snapshot.capturing else "Not recording")
-        for pill, pill_text in zip(self.status_pills, pill_texts):
+        self.record_button.setEnabled(text.connected)
+        self.record_button.setText(text.record_label)
+        for pill, pill_text in zip(self.status_pills, text.pill_texts):
             pill.setText(pill_text)
-        self.sidebar_device.setText(f"Connected to {snapshot.source_label}" if connected else "No device")
-        self.sidebar_device.setToolTip(snapshot.source_label)
+        self.sidebar_device.setText(text.device_text)
 
-    def show_map(self, snapshot: SessionSnapshot) -> None:
+    def show_map(self, snapshot: SessionSnapshot, text: DisplayText) -> None:
         """
-        Floating fix panel, fused NMEA, new track points and the accuracy circle for one snapshot.
+        Fix panel, fused NMEA, and the map page's track and position marker.
 
         Parameters
         ----------
         snapshot : SessionSnapshot
-            Display state from the session. [Unit: ND] [Domain: SessionSnapshot] [Range: N/A]
+            Session state, for the map command. [Unit: ND] [Domain: SessionSnapshot] [Range: N/A]
+        text : DisplayText
+            Display text from the runtime. [Unit: ND] [Domain: DisplayText] [Range: N/A]
 
         Raises
         ------
         RuntimeError
             If the page lost its JavaScript context, raised by Qt WebEngine.
         """
-        fix = snapshot.fused_fix
-        if fix is None or not self.map_ready:
-            self.reset_map_when_cleared(fix is None)
+        self.show_fix_panel(text)
+        has_fix = snapshot.fused_fix is not None
+        if not self.map_ready or not (has_fix or self.had_fix):
             return
-        hud_texts = (snapshot.fix_quality_text, f"{fix.sigma_m:.3f} m", str(fix.sat_count_nd),
-                     str(fix.receivers_used_nd))
-        for value_label, value_text in zip(self.hud_values, hud_texts):
-            value_label.setText(value_text)
-        self.hud_position.setText(f"{fix.lat_deg:.8f}, {fix.lon_deg:.8f}   height {fix.height_msl_m:.2f} m MSL")
-        new_points = self.session.track_points_since(self.drawn_points)
+        latest_points = self.session.track_points_since(self.drawn_points) if has_fix else []
+        self.map_view.page().runJavaScript(map_script_of(snapshot, latest_points, not self.had_fix))
         self.drawn_points = len(self.session.track_llh)
-        self.map_view.page().runJavaScript(
-            f"addPoints({json.dumps(new_points)}); setFix({fix.lat_deg}, {fix.lon_deg}, {fix.sigma_m}, "
-            f"{fix.quality_nd}, {json.dumps(not self.had_fix)});")
-        self.had_fix = True
-        nmea_text = "\n".join(snapshot.nmea_lines)
-        if nmea_text != self.nmea_view.toPlainText():
-            self.nmea_view.setPlainText(nmea_text)
+        self.had_fix = has_fix
+
+    def show_fix_panel(self, text: DisplayText) -> None:
+        """
+        The four readings and position line of the floating panel, and the fused NMEA text.
+
+        Parameters
+        ----------
+        text : DisplayText
+            Display text from the runtime. [Unit: ND] [Domain: DisplayText] [Range: N/A]
+
+        Raises
+        ------
+        RuntimeError
+            If a widget was deleted by Qt before the text arrived.
+        """
+        for value_label, value_text in zip(self.hud_values, text.hud_texts):
+            value_label.setText(value_text)
+        self.hud_position.setText(text.position_text)
+        if text.nmea_text != self.nmea_view.toPlainText():
+            self.nmea_view.setPlainText(text.nmea_text)
             self.nmea_view.verticalScrollBar().setValue(self.nmea_view.verticalScrollBar().maximum())
 
-    def reset_map_when_cleared(self, cleared: bool) -> None:
+    def show_lists(self, text: DisplayText) -> None:
         """
-        Clear the drawn track and fix marker after a disconnect.
+        Receiver, IMU and board rows, the summary line and the console.
 
         Parameters
         ----------
-        cleared : bool
-            Whether the session holds no fix. [Unit: ND] [Domain: Flag] [Range: N/A]
+        text : DisplayText
+            Display text from the runtime. [Unit: ND] [Domain: DisplayText] [Range: N/A]
 
         Raises
         ------
         RuntimeError
-            If the page lost its JavaScript context, raised by Qt WebEngine.
+            If a widget was deleted by Qt before the text arrived.
         """
-        if not (cleared and self.had_fix):
-            return
-        self.had_fix = False
-        self.drawn_points = 0
-        self.map_view.page().runJavaScript("clearTrack(); clearFix();")
-        for value_label in self.hud_values:
-            value_label.setText("-")
-
-    def show_lists(self, snapshot: SessionSnapshot) -> None:
-        """
-        Receiver rows, console and track table for one snapshot.
-
-        Parameters
-        ----------
-        snapshot : SessionSnapshot
-            Display state from the session. [Unit: ND] [Domain: SessionSnapshot] [Range: N/A]
-
-        Raises
-        ------
-        RuntimeError
-            If a widget was deleted by Qt before the snapshot arrived.
-        """
-        shown_rows = snapshot.receiver_rows + snapshot.device_rows
-        for (dot_label, title_label, detail_label), row in zip(self.health_rows, shown_rows):
-            dot_label.setStyleSheet(f"color: {'#34C759' if row.reporting else '#C7C7CC'}; font-size: 16px;")
-            title_label.setText(row.name_text)
-            detail_label.setText(row.detail_text)
-        self.health_summary.setText(
-            f"{snapshot.reporting_count_nd} of 5 receivers reporting from {snapshot.source_label}"
-            if snapshot.source_label else "Not connected. Plug in the board and press Connect.")
-        self.console_view.setPlainText("\n".join(snapshot.console_lines))
+        for (dot_label, title_label, detail_label), (name_text, detail_text, dot_hex) in zip(self.health_rows,
+                                                                                               text.row_texts):
+            dot_label.setStyleSheet(f"color: {dot_hex}; font-size: 16px;")
+            title_label.setText(name_text)
+            detail_label.setText(detail_text)
+        self.health_summary.setText(text.health_summary)
+        self.console_view.setPlainText(text.console_text)
 
 
 if __name__ == "__main__":
