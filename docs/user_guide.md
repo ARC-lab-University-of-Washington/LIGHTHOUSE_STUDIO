@@ -7,7 +7,7 @@
 
 # LIGHTHOUSE Studio User Guide
 
-For version 0.1.0 (alpha). Everything you need to connect a LIGHTHOUSE board, check that it is working, see
+For version 0.1 (beta). Everything you need to connect a LIGHTHOUSE board, check that it is working, see
 where it is, and get your recordings out.
 
 In a hurry? The [Quick Start](quick_start.md) gets you to your first track in five steps.
@@ -61,7 +61,7 @@ To request one, contact UW CoMotion (see the [README](../README.md#licence)).
 2. Double-click the zip to unpack it, then drag **LIGHTHOUSE Studio** into your Applications folder.
 3. The first time only: Control-click (or right-click) the app, choose **Open**, then click **Open** again.
 
-> **Why the extra step?** This alpha is not yet signed with an Apple Developer ID, so macOS asks you to
+> **Why the extra step?** This beta is not yet signed with an Apple Developer ID, so macOS asks you to
 > confirm before it opens an app it does not recognize. If macOS still refuses, open System Settings, go to
 > Privacy & Security, and click **Open Anyway**.
 

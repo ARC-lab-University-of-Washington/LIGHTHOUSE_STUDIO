@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lighthouse-studio"
-version = "0.1.0"
+version = "0.1"
 description = "Desktop viewer and exporter for the LIGHTHOUSE five-receiver GNSS board"
 requires-python = ">=3.11"
 dependencies = ["PySide6>=6.6", "pyserial>=3.5"]

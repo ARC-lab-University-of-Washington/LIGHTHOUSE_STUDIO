@@ -27,7 +27,7 @@ in the lab.
 **New here? Start with the [Quick Start](docs/quick_start.md)**, five steps from the box to your first
 track. The [User Guide](docs/user_guide.md) covers everything else, with pictures.
 
-This is version 0.1.0, a beta. [What works today](#what-works-today) lists what has been checked and what has
+This is version 0.1, a beta. [What works today](#what-works-today) lists what has been checked and what has
 not.
 
 ## Contents
