@@ -24,14 +24,15 @@ The app combines the five receivers into one position and writes it as standard 
 receiver, so it opens in any mapping or GIS tool. The raw receiver and IMU logs stay available for processing
 in the lab.
 
-**New here? Read the [User Guide](docs/user_guide.md).** It walks through installing, connecting, the map,
-recordings and working offline, with pictures.
+**New here? Start with the [Quick Start](docs/quick_start.md)**, five steps from the box to your first
+track. The [User Guide](docs/user_guide.md) covers everything else, with pictures.
 
 This is version 0.1.0, a beta. [What works today](#what-works-today) lists what has been checked and what has
 not.
 
 ## Contents
 
+- [Quick Start](docs/quick_start.md)
 - [User Guide](docs/user_guide.md)
 - [What the app does](#what-the-app-does)
 - [What works today](#what-works-today)

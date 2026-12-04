@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QToolBar, QVBoxLayout, QWidget,
 )
 
-from runtime.byte_sources import BOARD_BAUD_BPS, list_serial_ports
+from runtime.byte_sources import BOARD_BAUD_BPS, find_board_ports, list_serial_ports, preferred_port
 from runtime.session_library import SessionEntry, copy_sessions, list_sessions, session_table_text
 from runtime.display_text import QUALITY_COLOR_HEX, DisplayText, display_text_of, map_script_of
 from runtime.studio_session import SessionSnapshot, StudioSession
@@ -36,6 +36,9 @@ from runtime.tile_store import TILE_CACHE_DIR, TileRequest, local_answer_of, sto
 
 # [UNIT: ms] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 3, poll period]
 POLL_PERIOD_MSEC: Final[int] = 200
+
+# [UNIT: ms] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 2, how often the port list is checked for a plugged-in board]
+PORT_WATCH_PERIOD_MSEC: Final[int] = 2000
 
 # [UNIT: ms] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 7, map and list refresh period; decoding stays at 200 ms]
 DISPLAY_PERIOD_MSEC: Final[int] = 1000
@@ -385,6 +388,9 @@ class StudioShell:
         self.display_timer = QTimer(self.window)
         self.display_timer.timeout.connect(self.on_display)
         self.display_timer.start(DISPLAY_PERIOD_MSEC)
+        self.port_timer = QTimer(self.window)
+        self.port_timer.timeout.connect(self.on_port_watch)
+        self.port_timer.start(PORT_WATCH_PERIOD_MSEC)
         self.latest_snapshot: SessionSnapshot | None = None
         self.on_refresh_ports()
 
@@ -764,10 +770,24 @@ class StudioShell:
         RuntimeError
             If the port listing is malformed, raised by list_serial_ports.
         """
-        chosen_port = self.port_box.currentText()
+        listed_ports = list_serial_ports()
+        choice = preferred_port(listed_ports, find_board_ports(), self.port_box.currentText())
         self.port_box.clear()
-        self.port_box.addItems(list_serial_ports())
-        self.port_box.setCurrentText(chosen_port)
+        self.port_box.addItems(listed_ports)
+        self.port_box.setCurrentText(choice)
+
+    def on_port_watch(self) -> None:
+        """
+        Refresh the port picker when a port appears or disappears, while nothing is connected.
+
+        Raises
+        ------
+        RuntimeError
+            If the port listing is malformed, raised by list_serial_ports.
+        """
+        shown_ports = [self.port_box.itemText(idx) for idx in range(self.port_box.count())]
+        if self.session.byte_source is None and shown_ports != list_serial_ports():
+            self.on_refresh_ports()
 
     def on_connect_toggle(self) -> None:
         """

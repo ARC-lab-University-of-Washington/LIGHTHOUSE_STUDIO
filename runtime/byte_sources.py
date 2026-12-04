@@ -29,6 +29,12 @@ NON_BLOCKING_TIMEOUT_SEC: Final[float] = 0.0
 # [UNIT: ND] [REF: macOS IOKit USB CDC naming, /dev/cu.usbmodem for USB serial devices]
 USB_MODEM_MARKER: Final[str] = "usbmodem"
 
+# [UNIT: ND] [REF: USB-IF vendor list, 0x2341 is Arduino SA, maker of the Portenta H7 on the LIGHTHOUSE board]
+BOARD_USB_VENDOR_ID: Final[int] = 0x2341
+
+# [UNIT: ND] [REF: Linux cdc-acm driver, USB serial boards appear as /dev/ttyACM<n>]
+LINUX_ACM_MARKER: Final[str] = "ttyACM"
+
 # [UNIT: ND] [REF: Lab notebook GN-2026-11-14, a laptop lists fewer than 256 serial ports]
 MAX_PORTS_ND: Final[int] = 256
 
@@ -70,6 +76,97 @@ def list_serial_ports() -> list[str]:
         )
     return device_paths
 
+
+
+def find_board_ports() -> list[str]:
+    """
+    Device paths of the ports that look like a LIGHTHOUSE board: an Arduino USB device, or a USB serial modem.
+
+    Returns
+    -------
+    list[str]
+        Board port paths, Arduino devices first. [Unit: ND] [Domain: text] Empty when no board is plugged in.
+
+    Raises
+    ------
+    RuntimeError
+        If the port listing holds more than MAX_PORTS_ND ports, or a port with an empty device path.
+
+    Notes
+    -----
+    Pre-conditions: none.
+    Post-conditions: every entry is also returned by list_serial_ports.
+    Complexity: O(n log n) time in port count.
+    References: pySerial 3.5 API, ListPortInfo.vid; USB-IF vendor list.
+    """
+    port_infos = list_ports.comports()
+    if len(port_infos) > MAX_PORTS_ND:
+        raise RuntimeError(
+            f"[byte_sources.find_board_ports]: {len(port_infos)} ports listed, above MAX_PORTS_ND={MAX_PORTS_ND}. "
+            "This occurred because the operating system reported virtual ports in a loop. "
+            "To resolve this, unplug and replug the LIGHTHOUSE board."
+        )
+    if not all(port_entry.device for port_entry in port_infos):
+        raise RuntimeError(
+            "[byte_sources.find_board_ports]: A port with an empty device path was listed. "
+            "This occurred because the serial driver did not report the node name. "
+            "To resolve this, reinstall the board USB driver."
+        )
+    arduino_ports = [entry.device for entry in port_infos if getattr(entry, "vid", None) == BOARD_USB_VENDOR_ID]
+    modem_ports = [entry.device for entry in port_infos
+                   if USB_MODEM_MARKER in entry.device or LINUX_ACM_MARKER in entry.device]
+    return sorted(set(arduino_ports)) + sorted(set(modem_ports) - set(arduino_ports))
+
+
+def preferred_port(listed_ports: list[str], board_ports: list[str], current_port: str) -> str:
+    """
+    The port the picker should show: the user's choice while it is still a board, otherwise the first board,
+    otherwise the user's choice if still present, otherwise the first port.
+
+    Parameters
+    ----------
+    listed_ports : list[str]
+        Every port present now. [Unit: ND] [Domain: text] [Range: N/A]
+    board_ports : list[str]
+        Ports that look like a LIGHTHOUSE board. [Unit: ND] [Domain: text] [Range: N/A]
+    current_port : str
+        Port shown in the picker now, '' when none. [Unit: ND] [Domain: text] [Range: N/A]
+
+    Returns
+    -------
+    str
+        A member of listed_ports, or '' when no port is present. [Unit: ND] [Domain: text]
+
+    Raises
+    ------
+    ValueError
+        If a board port is not among the listed ports, or more than MAX_PORTS_ND ports are given.
+
+    Notes
+    -----
+    Pre-conditions: both lists come from the same moment.
+    Post-conditions: a board is chosen over any other port.
+    Complexity: O(n) time in port count.
+    References: LAB-SPEC-001-lighthouse-stream, Sec. 2.
+    """
+    if len(listed_ports) > MAX_PORTS_ND:
+        raise ValueError(
+            f"[byte_sources.preferred_port]: {len(listed_ports)} ports given, above MAX_PORTS_ND={MAX_PORTS_ND}. "
+            "This occurred because port lists were joined. "
+            "To resolve this, pass the result of one list_serial_ports call."
+        )
+    if not set(board_ports) <= set(listed_ports):
+        raise ValueError(
+            f"[byte_sources.preferred_port]: Board ports {sorted(set(board_ports) - set(listed_ports))} are not "
+            "among the listed ports. This occurred because the two lists were taken at different moments. "
+            "To resolve this, list the ports and the boards one right after the other."
+        )
+    choice = listed_ports[0] if listed_ports else ""
+    if current_port in listed_ports:
+        choice = current_port
+    if board_ports and current_port not in board_ports:
+        choice = board_ports[0]
+    return choice
 
 def _usb_first_key(device_path: str) -> tuple[bool, str]:
     """

@@ -210,3 +210,23 @@ def test_map_script_of_rejects_accuracy_that_is_not_finite(tmp_path):
     with pytest.raises(ArithmeticError) as caught:
         map_script_of(dataclasses.replace(snapshot, fused_fix=endless), [], False)
     assert message_follows_standard(caught.value)
+
+
+def test_display_text_tells_user_when_port_is_silent(tmp_path):
+    """
+    A connected but silent port shows No data in the toolbar and says which port to choose.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Empty folder made by pytest for this test. [Unit: ND] [Domain: folder path] [Range: N/A]
+
+    Raises
+    ------
+    AssertionError
+        If the user is not told that the chosen port sends nothing.
+    """
+    silent = dataclasses.replace(polled_snapshot(tmp_path), silent_source=True)
+    text = display_text_of(silent)
+    assert text.pill_texts[1] == "No data"
+    assert text.health_summary.startswith("Connected to board_stream.bin, but nothing has arrived.")

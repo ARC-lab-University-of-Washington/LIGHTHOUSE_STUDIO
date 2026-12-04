@@ -10,6 +10,8 @@
 For version 0.1.0 (alpha). Everything you need to connect a LIGHTHOUSE board, check that it is working, see
 where it is, and get your recordings out.
 
+In a hurry? The [Quick Start](quick_start.md) gets you to your first track in five steps.
+
 ## Contents
 
 **Get started**
@@ -298,6 +300,10 @@ Try another USB port.
 
 **"Could not connect" appears.**
 Another program is using the port. Quit any serial monitor, such as the Arduino IDE's, and try again.
+
+**The toolbar says "No data" after I connect.**
+The port you chose sends nothing. Choose the port of the board (`usbmodem` on a Mac, `COM` on Windows,
+`ttyACM` on Linux) and click **Connect** again. When you plug the board in, the app picks its port for you.
 
 **I am connected but the map is empty.**
 With today's firmware this is expected; see the note in [Connect your LIGHTHOUSE](#connect-your-lighthouse).

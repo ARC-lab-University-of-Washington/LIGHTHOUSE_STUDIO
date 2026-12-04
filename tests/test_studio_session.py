@@ -725,3 +725,31 @@ def test_export_raw_rejects_session_that_never_captured(tmp_path):
     with pytest.raises(ValueError) as caught:
         StudioSession().export_raw(tmp_path)
     assert message_follows_standard(caught.value)
+
+
+def test_poll_flags_source_that_sends_nothing(tmp_path, monkeypatch):
+    """
+    A source open for more than three seconds with no byte received is flagged silent; one that sends is not.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Empty folder made by pytest for this test. [Unit: ND] [Domain: folder path] [Range: N/A]
+    monkeypatch : pytest.MonkeyPatch
+        Pytest tool that swaps an attribute for the length of this test. [Unit: ND] [Domain: fixture] [Range: N/A]
+
+    Raises
+    ------
+    AssertionError
+        If a silent port is not flagged, or a working one is.
+    """
+    empty_log = tmp_path / "one_byte.bin"
+    empty_log.write_bytes(b"\x00")
+    session = StudioSession()
+    session.open_replay(empty_log)
+    session.byte_source.read_available = lambda: b""
+    monkeypatch.setattr(studio_session.time, "monotonic", lambda: session.source_open_sec + 4.0)
+    assert session.poll().silent_source
+    session.byte_source.read_available = lambda: b"x"
+    assert not session.poll().silent_source
+    session.disconnect()

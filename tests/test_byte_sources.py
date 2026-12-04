@@ -18,7 +18,9 @@ import serial
 from frame_builders import message_follows_standard
 
 from runtime import byte_sources
-from runtime.byte_sources import REPLAY_CHUNK_BYTES, ReplayByteSource, SerialByteSource, list_serial_ports
+from runtime.byte_sources import (
+    REPLAY_CHUNK_BYTES, ReplayByteSource, SerialByteSource, find_board_ports, list_serial_ports, preferred_port,
+)
 
 # [UNIT: ND] [REF: data/README.md, recorded NMEA sample]
 NMEA_SAMPLE = Path(__file__).resolve().parents[1] / "data/samples/postcard_nmea_2026-07-22_excerpt.txt"
@@ -395,4 +397,125 @@ def test_replay_source_rejects_empty_file(tmp_path):
     empty_log.write_bytes(b"")
     with pytest.raises(ValueError) as caught:
         ReplayByteSource(empty_log)
+    assert message_follows_standard(caught.value)
+
+
+def test_find_board_ports_finds_arduino_then_usb_modems(monkeypatch):
+    """
+    The Arduino board (vendor 0x2341) comes first, then other USB serial modems; system ports are left out.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Pytest tool that swaps an attribute for the length of this test. [Unit: ND] [Domain: fixture] [Range: N/A]
+
+    Raises
+    ------
+    AssertionError
+        If a system port is taken for a board, or the Arduino board is not first.
+    """
+    ports = [SimpleNamespace(device="/dev/cu.debug-console", vid=None),
+             SimpleNamespace(device="/dev/cu.Bluetooth-Incoming-Port", vid=None),
+             SimpleNamespace(device="/dev/cu.usbmodem102", vid=0x2341),
+             SimpleNamespace(device="/dev/ttyACM0", vid=None)]
+    monkeypatch.setattr(byte_sources.list_ports, "comports", lambda: ports)
+    assert find_board_ports() == ["/dev/cu.usbmodem102", "/dev/ttyACM0"]
+
+
+def test_find_board_ports_rejects_listing_of_300_ports(monkeypatch):
+    """
+    A listing of 300 ports raises RuntimeError.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Pytest tool that swaps an attribute for the length of this test. [Unit: ND] [Domain: fixture] [Range: N/A]
+
+    Raises
+    ------
+    AssertionError
+        If no error is raised or its message lacks the three sentences.
+    """
+    ports = [SimpleNamespace(device=f"/dev/cu.port{idx}", vid=None) for idx in range(300)]
+    monkeypatch.setattr(byte_sources.list_ports, "comports", lambda: ports)
+    with pytest.raises(RuntimeError) as caught:
+        find_board_ports()
+    assert message_follows_standard(caught.value)
+
+
+def test_find_board_ports_rejects_port_without_device_path(monkeypatch):
+    """
+    A listed port with an empty device path raises RuntimeError.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Pytest tool that swaps an attribute for the length of this test. [Unit: ND] [Domain: fixture] [Range: N/A]
+
+    Raises
+    ------
+    AssertionError
+        If no error is raised or its message lacks the three sentences.
+    """
+    monkeypatch.setattr(byte_sources.list_ports, "comports", lambda: [SimpleNamespace(device="", vid=None)])
+    with pytest.raises(RuntimeError) as caught:
+        find_board_ports()
+    assert message_follows_standard(caught.value)
+
+
+def test_preferred_port_moves_off_system_port_when_board_appears():
+    """
+    With debug-console chosen before the board was plugged in, the picker moves to the board once it appears.
+
+    Raises
+    ------
+    AssertionError
+        If the picker stays on a port that is not the board.
+    """
+    listed = ["/dev/cu.usbmodem102", "/dev/cu.debug-console"]
+    assert preferred_port(listed, ["/dev/cu.usbmodem102"], "/dev/cu.debug-console") == "/dev/cu.usbmodem102"
+
+
+def test_preferred_port_keeps_users_board_and_falls_back():
+    """
+    A chosen board is kept; with no board the chosen port is kept, or the first port when it vanished; nothing gives ''.
+
+    Raises
+    ------
+    AssertionError
+        If a valid choice is overridden or an absent port is returned.
+    """
+    listed = ["/dev/cu.usbmodem1", "/dev/cu.usbmodem2", "/dev/cu.debug-console"]
+    boards = ["/dev/cu.usbmodem1", "/dev/cu.usbmodem2"]
+    assert preferred_port(listed, boards, "/dev/cu.usbmodem2") == "/dev/cu.usbmodem2"
+    assert preferred_port(["/dev/cu.a", "/dev/cu.b"], [], "/dev/cu.b") == "/dev/cu.b"
+    assert preferred_port(["/dev/cu.a", "/dev/cu.b"], [], "/dev/cu.gone") == "/dev/cu.a"
+    assert preferred_port([], [], "") == ""
+
+
+def test_preferred_port_rejects_board_missing_from_list():
+    """
+    A board port that is not in the port list raises ValueError.
+
+    Raises
+    ------
+    AssertionError
+        If no error is raised or its message lacks the three sentences.
+    """
+    with pytest.raises(ValueError) as caught:
+        preferred_port(["/dev/cu.a"], ["/dev/cu.usbmodem9"], "")
+    assert message_follows_standard(caught.value)
+
+
+def test_preferred_port_rejects_300_ports():
+    """
+    A list of 300 ports raises ValueError.
+
+    Raises
+    ------
+    AssertionError
+        If no error is raised or its message lacks the three sentences.
+    """
+    with pytest.raises(ValueError) as caught:
+        preferred_port([f"/dev/cu.p{idx}" for idx in range(300)], [], "")
     assert message_follows_standard(caught.value)

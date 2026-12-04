@@ -1,5 +1,6 @@
 # docs
 
+- `quick_start.md`: one-page Quick Start, from the box to the first track.
 - `user_guide.md`: the LIGHTHOUSE Studio User Guide, for people using the app.
 - `architecture.md`: layers, data flow and which module implements which equation.
 - `specs/LAB-SPEC-001-lighthouse-stream.md`: USB stream, decoding, fusion, display and capture rules.

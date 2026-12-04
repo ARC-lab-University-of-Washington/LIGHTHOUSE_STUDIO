@@ -46,6 +46,9 @@ FIX_QUALITY_TEXT: Final[dict[int, str]] = {
 # [UNIT: ND] [REF: LAB-SPEC-001-lighthouse-stream, Sec. 7, track table cell formats, 1e-9 deg is 0.1 mm]
 TRACK_CELL_FORMATS: Final[tuple[str, ...]] = ("{:.9f}", "{:.9f}", "{:.3f}", "{:.3f}", "{:d}", "{:d}")
 
+# [UNIT: s] [REF: LAB-SPEC-002-lighthouse-usb-output, Sec. 4, STATUS at 1 Hz; three missed means a silent port]
+SILENT_AFTER_SEC: Final[float] = 3.0
+
 # [UNIT: s] [REF: ISO 80000-3:2019, Sec. 3-7, seconds per minute]
 SEC_PER_MINUTE_SEC: Final[float] = 60.0
 
@@ -119,6 +122,9 @@ class SessionSnapshot:
         Recent fused GGA sentences, oldest first. [Unit: ND] [Domain: text] [Range: N/A]
     console_lines : tuple[str, ...]
         Recent text lines of the link. [Unit: ND] [Domain: text] [Range: N/A]
+    silent_source : bool
+        True when a source has been open longer than SILENT_AFTER_SEC and has sent no byte. [Unit: ND]
+        [Domain: Flag] [Range: N/A]
     """
 
     source_label: str
@@ -131,6 +137,7 @@ class SessionSnapshot:
     device_rows: tuple[ReceiverRow, ...]
     nmea_lines: tuple[str, ...]
     console_lines: tuple[str, ...]
+    silent_source: bool = False
 
 
 class StudioSession:
@@ -176,6 +183,8 @@ class StudioSession:
         self.raw_capture: BinaryIO | None = None
         self.nmea_capture: TextIO | None = None
         self.capture_start_sec = 0.0
+        self.source_open_sec = 0.0
+        self.bytes_received_nd = 0
 
     def open_serial(self, device_path: str, baud_bps: int) -> str:
         """
@@ -219,6 +228,8 @@ class StudioSession:
             )
         self.disconnect()
         self.byte_source = SerialByteSource(device_path, baud_bps)
+        self.source_open_sec = time.monotonic()
+        self.bytes_received_nd = 0
         return self.byte_source.label_text
 
     def open_replay(self, log_path: Path) -> str:
@@ -261,6 +272,8 @@ class StudioSession:
             )
         self.disconnect()
         self.byte_source = ReplayByteSource(log_path)
+        self.source_open_sec = time.monotonic()
+        self.bytes_received_nd = 0
         return self.byte_source.label_text
 
     def disconnect(self) -> None:
@@ -406,6 +419,7 @@ class StudioSession:
                 "To resolve this, reconnect through Quick connect."
             )
         chunk = self.byte_source.read_available() if self.byte_source is not None else b""
+        self.bytes_received_nd += len(chunk)
         if chunk:
             self.decoder.feed_link_bytes(chunk)
             self.fold_latest_fix(chunk)
@@ -432,6 +446,8 @@ class StudioSession:
             device_rows=_device_rows(self.decoder),
             nmea_lines=tuple(self.nmea_history),
             console_lines=tuple(self.decoder.console_lines[-MAX_NMEA_HISTORY_ND:]),
+            silent_source=(self.byte_source is not None and self.bytes_received_nd == 0
+                           and time.monotonic() - self.source_open_sec > SILENT_AFTER_SEC),
         )
 
     def fold_latest_fix(self, chunk: bytes) -> None:

@@ -127,6 +127,11 @@ def display_text_of(snapshot: SessionSnapshot) -> DisplayText:
                f"{reporting_text} reporting from {snapshot.source_label}"),
         False: ("Connect", "prominent", "No device", "Not connected. Plug in the board and press Connect."),
     }[connected]
+    if connected and snapshot.silent_source:
+        reporting_text = "No data"
+        by_connected = by_connected[:3] + (
+            f"Connected to {snapshot.source_label}, but nothing has arrived. Choose the port of the board "
+            "(usbmodem on a Mac, COM on Windows, ttyACM on Linux), then Connect.",)
     by_capturing = {
         True: (f"Stop  {snapshot.capture_elapsed_text}", "Recording"),
         False: ("Record", "Not recording"),
